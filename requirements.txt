@@ -1,4 +1,14 @@
+braindecode==1.8.1
+mne==1.13.2
+skorch==1.4.0
+numpy==2.4.6
+pandas==3.0.6
+scikit-learn==1.9.1
+python-dotenv==1.2.4
+wandb==0.30.0
+matplotlib==3.11.2
+scipy==1.17.1
+joblib==1.6.0
+threadpoolctl==3.7.0
 torch==2.6.0
-typer==0.15.2
-fastapi==0.115.12
-uvicorn==0.34.2
+torchaudio==2.6.0

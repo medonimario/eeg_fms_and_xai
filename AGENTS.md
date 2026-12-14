@@ -1,34 +1,17 @@
-> Guidance for autonomous coding agents
-> Read this before writing, editing, or executing anything in this repo.
+# Working on EEG classification
 
-# Relevant commands
+The active package is `src/finetune`. Keep it independent of other checkouts. Scope changes to the classification stage until the user requests explainability or a new foundation model.
 
-* The project uses `pip` for management of packages. This means:
-  * To install packages, use `pip install <package-name>`.
-  * To run Python scripts, use `python <script-name>.py`.
-  * To run other commands related to Python, use `python <command>`.
-* The project uses `pytest` for testing. To run tests, use `pytest tests/`.
-* The project uses `ruff` for linting and formatting:
-    * To format code, use `ruff format .`.
-    * To lint code, use `ruff check . --fix`.
-* The project uses `invoke` for task management. To see available tasks, refer to the `tasks.py` file.
-* The project uses `pre-commit` for managing pre-commit hooks. To run all hooks on all files, use
-    `pre-commit run --all-files`. For more information, refer to the `.pre-commit-config.yaml` file.
+## Environment and checks
 
-# Code style
+- Use Python 3.11 in `conda activate eeg_fms_and_xai` locally. Install with `python -m pip install -e '.[dev]'`. Keep direct application pins in `requirements.txt`, test and lint tools in `requirements_dev.txt`, and the matched CUDA wheels in `requirements-hpc.txt`.
+- Run `python -m pytest -q`, `python -m ruff check .` and `python -m ruff format --check .`. Keep 120 columns, type hints and concise Google-style docstrings. Test with synthetic data. Report skips and distinguish local tests from actual cluster execution.
+- Consult `python -m finetune --help` and the [workflow](README.md). Update the relevant guides when CLI, saved artifacts, dependencies or model defaults change.
+- Never commit .env files, private LSF jobs, datasets, participant manifests, caches, checkpoints or run outputs. Use .env.example for public settings. Keep credentials and absolute paths out of logged configs. Default to disabled W&B for tests. Keep local job edits when regenerating scripts.
 
-* Follow existing code style.
-* Keep line length within 120 characters.
-* Use f-strings for formatting.
-* Use type hints
-* Do not add inline comments unless absolutely necessary.
+## Experiment invariants
 
-# Documentation
-
-* If the project has a `docs/` folder, update documentation there as needed.
-* In this case the project will be using `mkdocs` for documentation. To build the docs locally, use
-    `uv run mkdocs serve`
-* Use existing docstring style.
-* Ensure all functions and classes have docstrings.
-* Use Google style for docstrings.
-* Update this `AGENTS.md` file if any new tools or commands are added to the project.
+- Preserve the ordered 64 × 800 input, microvolt cache, single neural division by 100, group seed 42, train seed 0 and rotation of ten disjoint folds. Validate any data changes for group leakage and cache compatibility.
+- Fit preprocessing and estimators on training groups. Select epochs or C by validation balanced accuracy. Test diagnostics must not affect model state, RNG or selection. Keep smoke results out of summaries.
+- Add a binary adapter in `model.py` and a builder and defaults in `profiles.py`. Use the shared fold runner, result schema and tracking. Explicitly handle model-specific preprocessing, optimizer groups and checkpoint formats. Test trainable parameters, batch size one, a CPU fit, restore and saved predictions. Scratch models must not read pretrained weights.
+- Read [methods](src/finetune/README.md) and [DTU instructions](src/finetune/hpc/README.md) before changing experiment behavior. Validate generated scripts with `bash -n`. Never submit training jobs or upload results as a side effect of testing.

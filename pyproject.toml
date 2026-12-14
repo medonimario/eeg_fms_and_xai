@@ -1,35 +1,33 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "eeg_fms_and_xai"
-version = "0.0.1"
-description = "Fine-tuning EEG Foundation models for hyperscanning EEG classification, followed by XAI of the models"
-authors = [
-  { name = "Mario Medoni", email = "your@email.com" },
-]
-license = { file = "LICENSE" }
-keywords = ["machine learning", "MLOps"]
-classifiers = [
-  "Development Status :: 3 - Alpha",
-  "Programming Language :: Python :: 3",
-]
+version = "0.1.0"
+description = "Grouped hyperscanning EEG classification with Braindecode and band-power baselines"
+authors = [{ name = "Mario Medoni" }]
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["dependencies", "optional-dependencies"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["finetune*"]
+namespaces = false
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools.dynamic.optional-dependencies]
-dev = {file = ['requirements_dev.txt']}
+dev = {file = ["requirements_dev.txt"]}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 120
 
 [tool.ruff.lint]
-select = ["I", "N", "E", "W", ]
-
-[tool.coverage.run]
-omit = ["tests/*"]
+select = ["I", "N", "E", "W", "F"]
