@@ -1,7 +1,8 @@
 # Hyperscanning EEG classification
 
-Compare band-power logistic regression, EEGNet, a frozen LaBraM linear probe and full LaBraM finetuning on identical dyad or triad splits. Randomly initialized LaBraM is available as a pretraining control. All commands run from the repository root. This stage covers classification only.
+Compare band-power logistic regression, EEGNet, linear probes and full finetuning of LaBraM and REVE-Base on identical dyad or triad splits. Randomly initialized LaBraM is available as a pretraining control. All commands run from the repository root. This stage covers classification only.
 
+- [REVE setup and comparison](src/finetune/REVE.md) covers offline weights, DTU jobs and the 25-epoch protocol.
 - [Experiments and methods](src/finetune/README.md) covers all six tasks, model defaults, outputs and recovery.
 - [DTU cluster guide](src/finetune/hpc/README.md) covers the Python venv, cache transfer, LSF files and submission order.
 - [Development guide](AGENTS.md) covers tests, privacy and adding a model.
@@ -18,7 +19,7 @@ python -m finetune --help
 cp -n .env.example .env
 ```
 
-Edit your private `.env` using [the example](.env.example) as a guide. For the example below, set `MG_DATASET_PATH` to the directory of preprocessed MirrorGame recordings or its parent. Keep `CACHE_DIR=data/processed/mg_solo_coordination`. Set `LABRAM_CHECKPOINT` to your original student checkpoint if it is outside `models/labram-base.pth`. Only the pretrained runs need that file. No model downloads occur during training.
+Edit your private `.env` using [the example](.env.example) as a guide. For the example below, set `MG_DATASET_PATH` to the directory of preprocessed MirrorGame recordings or its parent. Keep `CACHE_DIR=data/processed/mg_solo_coordination`. Set `LABRAM_CHECKPOINT` to your original student checkpoint if it is outside `models/labram-base.pth`. Only pretrained LaBraM runs need that file. For REVE, run `python -m finetune.reve_assets` once first. No model downloads occur during training.
 
 CLI arguments override shell exports, which override the repository `.env`. Relative paths are relative to the working directory. Keep a separate `.env` on each machine. W&B defaults to disabled. The repository excludes credentials, raw data, caches, model weights, results and private LSF jobs from Git under the documented paths.
 

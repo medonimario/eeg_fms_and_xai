@@ -2,6 +2,8 @@
 
 Use the repository root as the submission directory. Each job activates a Python venv and runs the same `python -m finetune` commands as the [local workflow](../../../README.md). The resource requests follow the earlier classification jobs. Actual queue availability, CUDA execution, memory and wall times still need a cluster smoke test.
 
+For the three additional REVE jobs, follow the [REVE cluster guide](../REVE.md). Keep active checkouts unchanged until all folds finish.
+
 ## 1. Set up once on the cluster
 
 Start in the cluster checkout with Python 3.11 available. The install targets Linux x86_64 with glibc 2.28 or newer. Install where package downloads are available.
@@ -13,11 +15,14 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-hpc.txt
 python -m pip install -e . --no-deps
 python -m pip check
+python -c 'import platformdirs, wandb; print("W&B", wandb.__version__, "platformdirs", platformdirs.__version__)'
 python -m finetune --help
 mkdir -p logs
 cp -n .env.example .env
 chmod 600 .env
 ```
+
+The cache check does not import W&B. If the import above reports a missing `platformdirs`, run `python -m pip install platformdirs==4.14.10` in the active venv, then repeat the dependency and import checks. If other dependencies are missing, rerun `python -m pip install -r requirements-hpc.txt` with dependency resolution enabled. Use `bsub <` with your job file to test connectivity on a compute node. Running a job file with Bash executes it on the current host.
 
 The HPC requirements select matching Torch and TorchAudio 2.6.0 CUDA 11.8 wheels and share the application versions in the root requirements. If using a venv elsewhere, set `export VENV=/absolute/path/to/venv` before submission or edit the private LSF files. Activation uses `source "$VENV/bin/activate"`. No Conda is needed.
 
@@ -53,21 +58,24 @@ Review the ten fold counts and both labels in `logs/check_<job-id>.out`. Then su
 bsub < src/finetune/hpc/smoke.lsf
 ```
 
-Check `logs/smoke_<job-id>.out` for the GPU, output directory and completed fold. Inspect `logs/smoke_<job-id>.err` and the saved `result.json`. A successful smoke run verifies the small batch only. Run one full fold with production settings to estimate resources before a ten-fold job.
+Check `logs/smoke_<job-id>.out` for the V100 and its memory, the experiment path and a completed fold 0. Check stderr for a traceback, CUDA memory failures or W&B errors. The smoke job uses the production batch of 128 and two accumulation steps on a subset. Its scores have no performance interpretation. A 6126 node may have 16 or 32 GB V100s. If 16 GB fails, change the CPU selector to `XeonGold6142` or `XeonGold6242` on the affected jobs for the 32 GB nodes listed by DTU, then repeat the smoke test.
 
-## 4. Submit independent experiments
+## 4. Run the GPU experiments in order
 
-Choose the runs you want. Each command submits one job for ten sequential folds. The CPU jobs use four cores. GPU jobs request the earlier `gpuv100` queue, one exclusive GPU, four CPU cores and `cuda/11.8`. The default CV limits are four hours for the baselines and sixteen hours for neural runs. Adjust the private scripts if the requested hardware or time needs differ.
+Use the six private scripts from the GPU ZIP for the job-specific W&B grouping, optional pilot and matched random control. The generator provides basic CLI defaults and preserves existing private scripts. Use the same cache and checkout throughout. Completed CPU baselines need no rerun.
 
-```bash
-bsub < src/finetune/hpc/baseline_cv.lsf
-bsub < src/finetune/hpc/time_bandpower_cv.lsf
-bsub < src/finetune/hpc/eegnet_cv.lsf
-bsub < src/finetune/hpc/labram_probe_cv.lsf
-bsub < src/finetune/hpc/labram_cv.lsf
-bsub < src/finetune/hpc/labram_random_cv.lsf
-```
+All GPU jobs request the `gpuv100` queue, `select[model==XeonGold6126]`, one exclusive-process GPU, four cores, 10 GB of host memory per slot and a single host. The 16-hour limit covers the entire job. Each CV submission runs folds 0–9 sequentially. Budget about 96 minutes per fold including overhead, and check elapsed time after fold 0.
 
-Each job prints the timestamped experiment directory. To name a run yourself, append `--output` with a **new** directory to its Python command. Override model defaults there too, for example with `--lr 0.0002 --seed 1`. The active settings are saved per fold even with W&B disabled.
+| Order | Submit from the repository root | Verify in the log and fold config |
+|---|---|---|
+| 1 | `bsub < src/finetune/hpc/smoke.lsf` | One epoch, finite loss, fold 0 saved, W&B connected |
+| 2 | `bsub < src/finetune/hpc/eegnet_cv.lsf` | Scratch EEGNet, 100 epochs per fold, batch 64, no checkpoint hash |
+| 3 | `bsub < src/finetune/hpc/labram_probe_cv.lsf` | 10 epochs, pretrained hash, 201 trainable parameters |
+| 4 | `bsub < src/finetune/hpc/labram_cv.lsf` | 10 epochs, all parameters trainable, effective batch 256, peak LR 1e-4 for MG or 5e-4 for FG and Circling |
+| 5 | `bsub < src/finetune/hpc/labram_random_cv.lsf` | Same schedule and peak LR as step 4, random initialization, null checkpoint hash |
 
-For one fold, change `cv` to `train --fold 0` and append `--output runs/my_experiment/fold_0`. Keep the same experiment parent and options for folds 1–9. Use the [recovery and reporting instructions](../README.md#logs-recovery-and-figures) to summarize, plot or compare results. These commands work locally on copied result directories without access to the EEG files or a GPU.
+For every CV job, inspect `logs/<job>_<job-id>.out` and `.err`. The output prints the experiment directory. Expect ten finished runs in one W&B group, ten data rows in `fold_metrics.csv` and a final `summary.json`. Use the [recovery and reporting instructions](../README.md#logs-recovery-and-figures) if a job stops early. Compare all six completed experiment directories, including the two CPU baselines, with [the comparison command](../../../README.md#5-read-and-compare-results).
+
+### Optional pilot before step 2 or 3
+
+For fixed settings, skip this job. To explore two rates on fold 0, submit `SWEEP_MODEL=eegnet bsub < src/finetune/hpc/mini_sweep.lsf` or substitute `labram-probe`. Read `pilot.json` and use only validation balanced accuracy. Set `lr=` in the corresponding CV script before submission. The pilot logs test diagnostics too. Avoid using these for selection and disclose any pilot tuning because its validation participants reappear in the subsequent CV evaluation.

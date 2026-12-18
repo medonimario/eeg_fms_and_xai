@@ -1,4 +1,6 @@
 --extra-index-url https://download.pytorch.org/whl/cu118
 torch==2.6.0+cu118
 torchaudio==2.6.0+cu118
+# Required at W&B import time. Explicit for partially provisioned cluster venvs.
+platformdirs==4.14.10
 -r requirements.txt

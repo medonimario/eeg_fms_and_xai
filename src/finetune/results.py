@@ -113,7 +113,14 @@ def summarize(directory: Path) -> dict:
     if any(signature != signatures[0] for signature in signatures):
         raise ValueError("Fold configurations differ; do not combine these runs.")
     write_json(directory / "experiment.json", signatures[0])
-    selections = [{key: result[key] for key in ("fold", "best_epoch", "best_C") if key in result} for result in results]
+    selections = [
+        {
+            key: result[key]
+            for key in ("fold", "best_epoch", "best_C", "planned_updates", "completed_updates")
+            if key in result
+        }
+        for result in results
+    ]
     pd.DataFrame(selections).to_csv(directory / "selected.csv", index=False)
     scores = pd.DataFrame(
         [{key: value for key, value in row["test"].items() if key != "confusion_matrix"} for row in results]

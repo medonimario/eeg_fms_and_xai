@@ -27,7 +27,7 @@ class BinaryLoss(nn.BCEWithLogitsLoss):
 
 
 def parameter_groups(model: nn.Module, lr: float, decay: float, weight_decay: float) -> list[dict]:
-    """Match the original 12-block LaBraM layer IDs and weight-decay exclusions."""
+    """Use LaBraM layer decay or a separate REVE readout rate, excluding vectors from decay."""
     groups = {}
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
@@ -49,9 +49,11 @@ def parameter_groups(model: nn.Module, lr: float, decay: float, weight_decay: fl
                 "temporal_embedding",
             }
         )
-        key = layer, no_decay
+        scale = decay ** (13 - layer)
+        if name.startswith("readout."):
+            scale = model.head_lr_scale
+        key = layer, no_decay, scale
         if key not in groups:
-            scale = decay ** (13 - layer)
             groups[key] = dict(params=[], lr=lr * scale, lr_scale=scale, weight_decay=0.0 if no_decay else weight_decay)
         groups[key]["params"].append(parameter)
     return list(groups.values())
@@ -97,9 +99,15 @@ class FinetuneClassifier(EEGClassifier):
             eps=1e-8,
             betas=(0.9, 0.999),
         )
+        self.completed_updates_ = 0
+        self.optimizer_.register_step_post_hook(self._count_update)
         self.amp_enabled_ = self.amp and str(self.device).startswith("cuda")
         self.scaler_ = torch.amp.GradScaler("cuda", enabled=self.amp_enabled_)
         return self
+
+    def _count_update(self, optimizer: torch.optim.Optimizer, args: tuple, kwargs: dict) -> None:
+        """Count optimizer steps that AMP actually executes."""
+        self.completed_updates_ += 1
 
     def infer(self, x: Any, **fit_params: Any) -> torch.Tensor:
         """Use CUDA autocast consistently for training, validation, and prediction."""

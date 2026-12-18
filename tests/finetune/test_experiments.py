@@ -34,7 +34,11 @@ def test_private_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("WANDB_PROJECT", "shell")
     parser = cli.parser()
     args = parser.parse_args(["cv", "--model", "labram-probe"])
-    assert (args.wandb_mode, args.wandb_project, args.checkpoint) == ("offline", "shell", Path("private.pth"))
+    assert (args.wandb_mode, args.wandb_project, cli.model_checkpoint(args)) == (
+        "offline",
+        "shell",
+        Path("private.pth"),
+    )
     assert "fake-test-value" not in repr(args)
     assert cli.run_directory(args).parent == Path("local-runs/task")
     args = parser.parse_args(["cv", "--cache", "explicit", "--wandb-mode", "disabled", "--checkpoint", "c.pth"])
@@ -163,4 +167,11 @@ def test_lsf_templates() -> None:
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         assert 'source "$VENV/bin/activate"' in script
         assert ("#BSUB -gpu" in script) == ("--device cuda" in arguments)
+        if "--device cuda" in arguments:
+            assert '#BSUB -q gpuv100\n#BSUB -R "select[model==XeonGold6126]"' in script
+            assert '#BSUB -gpu "num=1:mode=exclusive_process"' in script
+            assert "#BSUB -W 16:00" in script
+            assert "LSB_JOBINDEX" not in script
+        else:
+            assert '#BSUB -R "select[model==XeonGold6226R]"' in script
         cli.parser().parse_args([*arguments.split(), "--cache", "cache"])

@@ -199,3 +199,4 @@ cython_debug/
 *.pickle
 wandb/
 .ruff_cache/
+*.safetensors

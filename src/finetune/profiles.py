@@ -37,6 +37,24 @@ def build_eegnet(checkpoint: Path, options: dict) -> nn.Module:
     return BinaryEEGNet(options["eegnet_dropout"])
 
 
+def build_reve(checkpoint: Path, options: dict) -> nn.Module:
+    """Load a frozen or end-to-end trainable REVE-Base."""
+    from .model import BinaryREVE
+
+    return BinaryREVE(checkpoint, probe=options["model"] == "reve-probe")
+
+
+REVE_DEFAULTS = dict(
+    epochs=25,
+    warmup_epochs=5,
+    batch_size=16,
+    update_freq=16,
+    lr=3e-5,
+    layer_decay=1.0,
+    weight_decay=0.05,
+    drop_path=0.0,
+)
+
 LABRAM = dict(
     epochs=10,
     warmup_epochs=5,
@@ -48,6 +66,8 @@ LABRAM = dict(
     lr=None,
 )
 PROFILES = {
+    "reve": Profile(build_reve, REVE_DEFAULTS),
+    "reve-probe": Profile(build_reve, dict(REVE_DEFAULTS, warmup_epochs=0, lr=1e-3, weight_decay=0.0)),
     "labram": Profile(build_labram, LABRAM, ("pretrained", "random")),
     "labram-probe": Profile(
         build_labram,
@@ -100,7 +120,9 @@ def resolve_model_options(options: dict, dataset: str | None = None) -> dict:
     for key, value in defaults.items():
         if result.get(key) is None:
             result[key] = value
-    if model in {"eegnet", "labram-probe"} and (result["layer_decay"] != 1 or result["drop_path"] != 0):
+    if model in {"eegnet", "labram-probe", "reve", "reve-probe"} and (
+        result["layer_decay"] != 1 or result["drop_path"] != 0
+    ):
         raise ValueError(f"{model} requires --layer-decay 1 and --drop-path 0.")
     result.setdefault("eegnet_dropout", 0.5)
     return result

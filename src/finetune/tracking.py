@@ -105,7 +105,7 @@ def log_result(run: Any, result: dict) -> None:
         for key, value in result[role].items()
         if key != "confusion_matrix"
     }
-    for key in ("best_epoch", "best_C"):
+    for key in ("best_epoch", "best_C", "planned_updates", "completed_updates"):
         if key in result:
             values[key] = result[key]
     run.log(values)

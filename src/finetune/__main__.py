@@ -21,6 +21,17 @@ def env_path(name: str, fallback: Path | None = None) -> Path | None:
     return Path(value).expanduser() if value else fallback
 
 
+def model_checkpoint(args: argparse.Namespace) -> Path:
+    """Dispatch explicit paths first, then the correct model family's default."""
+    if args.checkpoint is not None:
+        return args.checkpoint.expanduser()
+    if args.model in {"reve", "reve-probe"}:
+        from .reve_assets import checkpoint_path
+
+        return checkpoint_path()
+    return env_path("LABRAM_CHECKPOINT") or ROOT / "models" / "labram-base.pth"
+
+
 def add_cache(command: argparse.ArgumentParser) -> None:
     """Allow an explicit cache directory to override the active cache in .env."""
     default = env_path("CACHE_DIR")
@@ -84,23 +95,23 @@ def parser() -> argparse.ArgumentParser:
             help="Default: LaBraM pretrained; EEGNet random. Scratch LaBraM: 100 epochs, LR 1e-4, layer decay 1.",
         )
         run.add_argument(
-            "--checkpoint", type=Path, default=env_path("LABRAM_CHECKPOINT", ROOT / "models" / "labram-base.pth")
+            "--checkpoint", type=Path, help="Overrides the model-specific REVE_CHECKPOINT or LABRAM_CHECKPOINT"
         )
         if command == "train":
             run.add_argument("--fold", type=int, choices=range(10), required=True)
-        run.add_argument("--epochs", type=int, help="Default: pretrained LaBraM 10; random LaBraM/EEGNet 100")
-        run.add_argument("--warmup-epochs", type=int, help="Default: LaBraM full 5, probe/EEGNet 0")
-        run.add_argument("--batch-size", type=int, help="Default: LaBraM 128; EEGNet 64")
-        run.add_argument("--update-freq", type=int, help="Default: LaBraM 2; EEGNet 1")
+        run.add_argument("--epochs", type=int, help="Default: pretrained LaBraM 10; random LaBraM/EEGNet 100, REVE 25")
+        run.add_argument("--warmup-epochs", type=int, help="Default: full LaBraM/REVE 5, probe/EEGNet 0")
+        run.add_argument("--batch-size", type=int, help="Default: LaBraM 128, EEGNet 64, REVE 16")
+        run.add_argument("--update-freq", type=int, help="Default: LaBraM 2, EEGNet 1, REVE 16")
         run.add_argument(
             "--lr",
             type=float,
-            help="Default: pretrained LaBraM MG 1e-4, FG/Circling 5e-4; random 1e-4, probe/EEGNet 1e-3",
+            help="Default: pretrained LaBraM MG 1e-4, FG/Circling 5e-4; random 1e-4, probe/EEGNet 1e-3, REVE 3e-5",
         )
         run.add_argument("--min-lr", type=float, default=1e-6)
         run.add_argument("--layer-decay", type=float, help="Default: full pretrained LaBraM 0.65, others 1")
-        run.add_argument("--weight-decay", type=float, help="Default: LaBraM full 0.05, probe/EEGNet 0")
-        run.add_argument("--drop-path", type=float, help="Default: LaBraM full 0.2, probe/EEGNet 0 (required)")
+        run.add_argument("--weight-decay", type=float, help="Default: full LaBraM/REVE 0.05, probe/EEGNet 0")
+        run.add_argument("--drop-path", type=float, help="Default: LaBraM full 0.2, probe/EEGNet/REVE 0 (required)")
         run.add_argument("--eegnet-dropout", type=float, default=0.5)
         run.add_argument("--num-workers", type=int, default=4)
         run.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
@@ -199,6 +210,7 @@ def main() -> None:
     if args.command == "summarize":
         print(json.dumps(summarize(args.output), indent=2))
         return
+    args.checkpoint = model_checkpoint(args)
     from .runner import run_fold
 
     try:

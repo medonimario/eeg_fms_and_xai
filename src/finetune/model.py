@@ -191,3 +191,75 @@ def load_model(
     with torch.no_grad():
         backbone.final_layer.weight.mul_(0.001)
     return BinaryLabram(backbone, CHANNELS)
+
+
+def standardize_reve(signal: torch.Tensor) -> torch.Tensor:
+    """Standardize each window jointly over channels and time, preserving spatial ratios."""
+    if signal.ndim != 3 or signal.shape[1:] != (len(CHANNELS), 800):
+        raise ValueError("Expected (batch, 64, 800) REVE input.")
+    std, mean = torch.std_mean(signal.float(), dim=(1, 2), correction=0, keepdim=True)
+    return ((signal.float() - mean) / std.clamp_min(1e-6)).clamp(-15, 15)
+
+
+class BinaryREVE(nn.Module):
+    """Native REVE-Base with pretrained attention pooling and a binary readout."""
+
+    def __init__(self, checkpoint: Path, probe: bool = False) -> None:
+        """Load the official encoder and position bank without downloading executable code."""
+        import os
+
+        from braindecode.models import REVE
+        from safetensors.torch import load_file
+
+        from .reve_assets import POSITIONS, WEIGHTS, verify_asset
+
+        super().__init__()
+        verify_asset(checkpoint, WEIGHTS)
+        verify_asset(checkpoint.with_name(POSITIONS), POSITIONS)
+        previous = os.environ.get("REVE_POSITIONS_PATH")
+        os.environ["REVE_POSITIONS_PATH"] = str(checkpoint.resolve().parent)
+        try:
+            self.backbone = REVE(
+                n_chans=len(CHANNELS), n_times=800, sfreq=200, n_outputs=1, attention_pooling=True, patch_overlap=0
+            )
+        finally:
+            if previous is None:
+                os.environ.pop("REVE_POSITIONS_PATH")
+            else:
+                os.environ["REVE_POSITIONS_PATH"] = previous
+
+        state = load_file(str(checkpoint), device="cpu")
+        head = self.backbone.final_layer
+        state.update({f"final_layer.{key}": value for key, value in head.state_dict().items()})
+        self.backbone.load_state_dict(state, strict=True)
+        positions = self.backbone.get_positions(CHANNELS)
+        if positions.shape != (64, 3) or not positions.isfinite().all() or positions.unique(dim=0).size(0) != 64:
+            raise ValueError("Expected 64 distinct finite REVE electrode positions.")
+        self.register_buffer("positions", positions)
+        self.probe = probe
+        self.readout = head[-1]
+        head[-1] = nn.Identity()
+        self.head_lr_scale = 1.0 if probe else 10.0
+        if probe:
+            self.backbone.requires_grad_(False)
+            self.train()
+
+    def train(self, mode: bool = True) -> BinaryREVE:
+        """Keep attention pooling and normalization fixed for the linear probe."""
+        super().train(mode)
+        if self.probe:
+            self.backbone.eval()
+        return self
+
+    def features(self, signal: torch.Tensor) -> torch.Tensor:
+        """Return one normalized pooled embedding per window using the pretrained query."""
+        positions = self.positions.expand(signal.size(0), -1, -1)
+        return self.backbone(standardize_reve(signal), pos=positions)
+
+    def forward(self, signal: torch.Tensor) -> torch.Tensor:
+        """Accept raw model inputs or precomputed frozen probe features."""
+        if self.probe and signal.ndim == 2 and signal.shape[1] == self.backbone.embed_dim:
+            features = signal
+        else:
+            features = self.features(signal)
+        return self.readout(features).squeeze(-1)

@@ -62,16 +62,20 @@ Each fold fits StandardScaler and L2 logistic regression on training windows onl
 
 ### Neural profiles
 
+For REVE, see the [checkpoint setup, patching and comparison protocol](REVE.md). The REVE full LR below is the encoder rate. The readout uses a 10× multiplier.
+
 | CLI choice | Epochs | Warmup | Batch × accumulation | Peak LR | Layer decay | Weight decay | DropPath |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| `--model reve-probe` | 25 | 0 | 16 × 16 | 1e−3 | 1 | 0 | 0 |
+| `--model reve` | 25 | 5 | 16 × 16 | 3e−5 | 1 | 0.05 | 0 |
 | `--model eegnet` | 100 | 0 | 64 × 1 | 1e−3 | 1 | 0 | 0 |
 | `--model labram-probe` | 10 | 0 | 128 × 2 | 1e−3 | 1 | 0 | 0 |
 | `--model labram` (default) | 10 | 5 | 128 × 2 | MG 1e−4, others 5e−4 | 0.65 | 0.05 | 0.2 |
 | `--model labram --initialization random` | 100 | 5 | 128 × 2 | 1e−4 | 1 | 0.05 | 0.2 |
 
 - **EEGNet-8,2** trains from scratch with `--eegnet-dropout 0.5`. It never loads a checkpoint.
-- **Linear probe** is a new starting recipe. It loads the pretrained LaBraM student and freezes the whole encoder, including mean-pooling normalization. The encoder stays in eval mode. Only 200 linear weights and one bias train. Features are computed on each pass.
-- **Full finetuning** adapts all parameters. The adapter converts original student weights into Braindecode LaBraM Base, keeps four temporal patches, uses channel names to select positions from the 128-channel table, initializes a fresh pooling norm and binary head, and strictly loads the converted backbone.
+- **LaBraM linear probe** is a new starting recipe. It loads the pretrained LaBraM student and freezes the whole encoder, including mean-pooling normalization. The encoder stays in eval mode. Only 200 linear weights and one bias train. Features are computed on each pass.
+- **LaBraM full finetuning** adapts all parameters. The adapter converts original student weights into Braindecode LaBraM Base, keeps four temporal patches, uses channel names to select positions from the 128-channel table, initializes a fresh pooling norm and binary head, and strictly loads the converted backbone.
 - **Random LaBraM** uses the same architecture without reading pretrained weights. Its default training budget differs. For a comparison that isolates initialization, match the full pretrained command and add `--initialization random --epochs 10 --layer-decay 0.65 --lr 1e-4` for MirrorGame or use `--lr 5e-4` for the other datasets.
 
 Neural inputs are ordered 64 × 800 windows divided by 100 once. Each model produces one logit. Training uses unweighted BCEWithLogitsLoss and AdamW (betas 0.9 and 0.999, epsilon 1e−8). The schedule uses inclusive linear warmup then per-update cosine decay toward `--min-lr 1e-6`. CUDA uses mixed precision unless `--no-amp` is set. CPU uses float32.
